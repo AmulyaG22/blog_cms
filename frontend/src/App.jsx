@@ -9,6 +9,7 @@ import Register from './pages/Register.jsx';
 import { useAuth } from './state/AuthContext.jsx';
 import SDGList from './pages/SDGList.jsx';
 import SDGPage from './pages/SDGPage.jsx';
+import AdminSDGAnalytics from './pages/AdminSDGAnalytics.jsx';
 
 function PrivateRoute({ children }) {
   const { token } = useAuth();
@@ -26,6 +27,7 @@ export default function App() {
           <Route path="/sdg/:slug" element={<SDGPage />} />
           <Route path="/post/:slug" element={<SinglePost />} />
           <Route path="/create" element={<PrivateRoute><CreatePost /></PrivateRoute>} />
+          <Route path="/admin/sdg-analytics" element={<PrivateRoute><AdminSDGAnalytics /></PrivateRoute>} />
           <Route path="/login" element={<Login />} />
           <Route path="/register" element={<Register />} />
         </Routes>
