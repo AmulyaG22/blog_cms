@@ -22,7 +22,7 @@ export default function Navbar() {
   return (
     <header className="bg-white dark:bg-zinc-900 border-b border-zinc-200 dark:border-zinc-800">
       <div className="container py-3 flex items-center justify-between gap-3">
-        <Link to="/" className="text-2xl font-extrabold tracking-tight text-zinc-900 dark:text-white">THE CANVAS</Link>
+        <Link to="/" className="text-2xl font-extrabold tracking-tight text-zinc-900 dark:text-white">VOICE17</Link>
         <div className="hidden md:flex items-center gap-4 text-sm text-zinc-700 dark:text-zinc-300">
           <Link to="/" className="hover:text-primary">Latest</Link>
           <Link to="/sdgs" className="hover:text-primary">SDGs</Link>

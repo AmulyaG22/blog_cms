@@ -311,10 +311,28 @@ router.post('/', authenticateToken, validatePost, async (req, res) => {
         });
       }
       postData.sdgs = slugs;
+    } else if (!postData.sdgs && Array.isArray(postData.sdgGoals) && postData.sdgGoals.length) {
+      // Derive slugs from legacy sdgGoals names
+      const slugs = [...new Set(postData.sdgGoals.map(name => String(name)
+        .toLowerCase()
+        .replace(/[^\w ]+/g, '')
+        .replace(/ +/g, '-')))]
+      const found = await SDG.find({ slug: { $in: slugs } }).select('slug');
+      const foundSlugs = new Set(found.map(s => s.slug));
+      postData.sdgs = slugs.filter(s => foundSlugs.has(s));
     }
     
+    // If no featured image provided, try to extract first inline image from content
+    if (!postData.featuredImage && typeof postData.content === 'string') {
+      const m = postData.content.match(/<img[^>]*\ssrc=["']([^"']+)["'][^>]*>/i);
+      if (m && m[1]) {
+        postData.featuredImage = m[1];
+      }
+    }
+    console.log('Creating post with featuredImage:', postData.featuredImage, 'sdgs:', postData.sdgs);
     const post = new Post(postData);
     await post.save();
+    console.log('Saved post id:', post._id.toString(), 'featuredImage:', post.featuredImage);
     
     const populatedPost = await Post.findById(post._id)
       .populate('author', 'username firstName lastName avatar');
@@ -326,6 +344,20 @@ router.post('/', authenticateToken, validatePost, async (req, res) => {
     });
   } catch (error) {
     console.error('Create post error:', error);
+    // Handle duplicate slug/title (unique index) errors
+    if (error && (error.code === 11000 || error.name === 'MongoServerError')) {
+      const field = error.keyPattern ? Object.keys(error.keyPattern)[0] : 'slug';
+      return res.status(400).json({
+        success: false,
+        message: `Duplicate ${field}. Try a different title.`,
+        errors: [{ param: field, msg: 'Duplicate value' }]
+      });
+    }
+    // Handle Mongoose validation errors
+    if (error && error.name === 'ValidationError') {
+      const errors = Object.values(error.errors || {}).map(e => ({ param: e.path, msg: e.message }));
+      return res.status(400).json({ success: false, message: 'Validation failed', errors });
+    }
     res.status(500).json({
       success: false,
       message: 'Server error while creating post'
@@ -377,6 +409,15 @@ router.put('/:id', authenticateToken, validateObjectId('id'), validatePost, asyn
         });
       }
       updates.sdgs = slugs;
+    } else if (!updates.sdgs && Array.isArray(updates.sdgGoals) && updates.sdgGoals.length) {
+      // Derive slugs from legacy sdgGoals names
+      const slugs = [...new Set(updates.sdgGoals.map(name => String(name)
+        .toLowerCase()
+        .replace(/[^\w ]+/g, '')
+        .replace(/ +/g, '-')))]
+      const found = await SDG.find({ slug: { $in: slugs } }).select('slug');
+      const foundSlugs = new Set(found.map(s => s.slug));
+      updates.sdgs = slugs.filter(s => foundSlugs.has(s));
     }
 
     Object.assign(post, updates);
@@ -392,6 +433,18 @@ router.put('/:id', authenticateToken, validateObjectId('id'), validatePost, asyn
     });
   } catch (error) {
     console.error('Update post error:', error);
+    if (error && (error.code === 11000 || error.name === 'MongoServerError')) {
+      const field = error.keyPattern ? Object.keys(error.keyPattern)[0] : 'slug';
+      return res.status(400).json({
+        success: false,
+        message: `Duplicate ${field}. Try a different title.`,
+        errors: [{ param: field, msg: 'Duplicate value' }]
+      });
+    }
+    if (error && error.name === 'ValidationError') {
+      const errors = Object.values(error.errors || {}).map(e => ({ param: e.path, msg: e.message }));
+      return res.status(400).json({ success: false, message: 'Validation failed', errors });
+    }
     res.status(500).json({
       success: false,
       message: 'Server error while updating post'

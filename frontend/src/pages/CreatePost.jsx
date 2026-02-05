@@ -15,6 +15,9 @@ export default function CreatePost() {
   const [message, setMessage] = useState('');
   const [sdgOptions, setSdgOptions] = useState([]);
   const fileInputRef = useRef(null);
+  const [useBasicEditor, setUseBasicEditor] = useState(false);
+  const [featuredImageUrl, setFeaturedImageUrl] = useState('');
+  const [featuredUrlError, setFeaturedUrlError] = useState(false);
 
   useEffect(() => {
     (async () => {
@@ -24,6 +27,11 @@ export default function CreatePost() {
       } catch {}
     })();
   }, []);
+
+  useEffect(() => {
+    // reset url error when user changes the input
+    setFeaturedUrlError(false);
+  }, [featuredImageUrl]);
 
   const handleChange = (e) => {
     const { name, value } = e.target;
@@ -42,19 +50,81 @@ export default function CreatePost() {
     setLoading(true);
     setMessage('');
     try {
+      const plainText = form.content.replace(/<[^>]*>/g, '').replace(/&nbsp;/g, ' ').trim();
+      if (plainText.length < 50) {
+        setMessage('Content must be at least 50 characters long');
+        setLoading(false);
+        return;
+      }
+      if (featuredImageUrl && featuredUrlError) {
+        setMessage('Featured Image URL preview failed to load. Please use a valid image URL or upload a file.');
+        setLoading(false);
+        return;
+      }
       let featuredImage;
       // If an image is selected, upload it first
       if (imageFile) {
-        const fd = new FormData();
-        fd.append('image', imageFile);
-        const uploadRes = await api.post('/uploads/image', fd, {
-          headers: { 'Content-Type': 'multipart/form-data' }
-        });
-        featuredImage = uploadRes.data?.data?.url;
+        try {
+          const fd = new FormData();
+          fd.append('image', imageFile);
+          const uploadRes = await api.post('/uploads/image', fd, {
+            headers: { 'Content-Type': 'multipart/form-data' }
+          });
+          featuredImage = uploadRes.data?.data?.url;
+        } catch (e) {
+          setMessage('Failed to upload featured image. Please try a smaller file or different format.');
+          setLoading(false);
+          return;
+        }
+      } else if (featuredImageUrl) {
+        const url = featuredImageUrl.trim();
+        if (!/^https?:\/\//i.test(url)) {
+          setMessage('Please provide a valid http(s) image URL.');
+          setLoading(false);
+          return;
+        }
+        try {
+          const rehostRes = await api.post('/uploads/image-url', { url });
+          featuredImage = rehostRes.data?.data?.url;
+          if (!featuredImage) throw new Error('No URL returned');
+        } catch (e) {
+          setMessage('Failed to fetch image from URL. Please use a different link or upload the file.');
+          setLoading(false);
+          return;
+        }
+      }
+
+      // Rehost all inline images in content
+      let contentHtml = form.content;
+      const imgSrcRegex = /<img[^>]*\ssrc=["']([^"']+)["'][^>]*>/gi;
+      const urls = new Set();
+      let m;
+      while ((m = imgSrcRegex.exec(contentHtml)) !== null) {
+        if (m[1]) urls.add(m[1]);
+      }
+      if (urls.size) {
+        const map = new Map();
+        for (const u of urls) {
+          try {
+            const re = await api.post('/uploads/image-url', { url: u });
+            const newUrl = re.data?.data?.url;
+            if (!newUrl) throw new Error('No URL');
+            map.set(u, newUrl);
+          } catch (e) {
+            setMessage(`Failed to fetch inline image: ${u}. Please use a different link or upload the file.`);
+            setLoading(false);
+            return;
+          }
+        }
+        // Replace all occurrences
+        for (const [oldUrl, newUrl] of map.entries()) {
+          contentHtml = contentHtml.split(oldUrl).join(newUrl);
+        }
       }
 
       const payload = {
         ...form,
+        content: contentHtml,
         tags: form.tags.split(',').map(t => t.trim()).filter(Boolean),
         ...(featuredImage ? { featuredImage } : {})
       };
@@ -63,7 +133,13 @@ export default function CreatePost() {
       setForm({ title: '', content: '', categories: [], tags: '', status: 'published', sdgs: [] });
       setImageFile(null);
     } catch (err) {
-      setMessage(err.response?.data?.message || 'Failed to create post');
+      const apiMsg = err.response?.data?.message;
+      const fieldErrors = err.response?.data?.errors;
+      if (Array.isArray(fieldErrors) && fieldErrors.length) {
+        setMessage(`${apiMsg || 'Validation failed'}: ` + fieldErrors.map(e => `${e.param}: ${e.msg}`).join('; '));
+      } else {
+        setMessage(apiMsg || 'Failed to create post');
+      }
     } finally {
       setLoading(false);
     }
@@ -76,30 +152,54 @@ export default function CreatePost() {
       <form onSubmit={handleSubmit} className="space-y-4">
         <input name="title" value={form.title} onChange={handleChange} placeholder="Title" className="w-full border rounded p-2" required />
         <div>
-          <label className="block mb-1 font-medium">Content</label>
-          <ReactQuill
-            theme="snow"
-            value={form.content}
-            onChange={(html) => setForm(prev => ({ ...prev, content: html }))}
-            modules={{
-              toolbar: {
-                container: [
-                  [{ header: [1, 2, 3, false] }],
-                  ['bold', 'italic', 'underline', 'strike'],
-                  [{ list: 'ordered' }, { list: 'bullet' }],
-                  ['link', 'image'],
-                  ['clean']
-                ],
-                handlers: {
-                  image: () => {
-                    // Trigger hidden file input
-                    fileInputRef.current?.click();
+          <div className="flex items-center justify-between">
+            <label className="block mb-1 font-medium">Content</label>
+            <button type="button" onClick={() => setUseBasicEditor(v => !v)} className="text-sm text-blue-600 underline">
+              {useBasicEditor ? 'Use rich editor' : 'Use basic editor'}
+            </button>
+          </div>
+          {useBasicEditor ? (
+            <textarea
+              value={form.content}
+              onChange={(e) => setForm(prev => ({ ...prev, content: e.target.value }))}
+              className="w-full border rounded p-2 min-h-[200px]"
+              placeholder="Write your content here..."
+            />
+          ) : (
+            <ReactQuill
+              theme="snow"
+              value={form.content}
+              onChange={(html) => setForm(prev => ({ ...prev, content: html }))}
+              modules={{
+                toolbar: {
+                  container: [
+                    [{ header: [1, 2, 3, false] }],
+                    ['bold', 'italic', 'underline', 'strike'],
+                    [{ list: 'ordered' }, { list: 'bullet' }],
+                    ['link', 'image'],
+                    ['clean']
+                  ],
+                  handlers: {
+                    image: async () => {
+                      const url = window.prompt('Paste image URL');
+                      if (url && typeof url === 'string') {
+                        try {
+                          const rehostRes = await api.post('/uploads/image-url', { url });
+                          const finalUrl = rehostRes.data?.data?.url || url;
+                          setForm(prev => ({ ...prev, content: prev.content + `<p><img src="${finalUrl}" alt="image" /></p>` }));
+                        } catch {
+                          setForm(prev => ({ ...prev, content: prev.content + `<p><img src="${url}" alt="image" /></p>` }));
+                        }
+                        return;
+                      }
+                      fileInputRef.current?.click();
+                    }
                   }
                 }
-              }
-            }}
-            className="bg-white"
-          />
+              }}
+              className="bg-white border"
+            />
+          )}
           {/* Hidden input for image upload */}
           <input
             ref={fileInputRef}
@@ -147,7 +247,29 @@ export default function CreatePost() {
         </div>
         <div>
           <label className="block mb-1 font-medium">Featured Image</label>
-          <ImageDropzone onFileSelected={setImageFile} />
+          <div className="grid gap-2">
+            <ImageDropzone onFileSelected={setImageFile} />
+            <input
+              type="url"
+              value={featuredImageUrl}
+              onChange={(e) => setFeaturedImageUrl(e.target.value)}
+              className="w-full border rounded p-2"
+              placeholder="Or paste an image URL (https://...)"
+            />
+            {featuredImageUrl ? (
+              <div className="mt-1">
+                <img
+                  src={featuredImageUrl}
+                  alt="Featured preview"
+                  className="max-h-56 rounded border object-contain"
+                  onError={(e) => { e.currentTarget.alt = 'Failed to load preview. URL may be invalid or blocked.'; setFeaturedUrlError(true); }}
+                />
+                {featuredUrlError && (
+                  <div className="text-sm text-red-600 mt-1">Preview failed to load. This URL may not be a direct image. Try another link or upload a file.</div>
+                )}
+              </div>
+            ) : null}
+          </div>
         </div>
         <div>
           <p className="mb-2 font-medium">Categories</p>

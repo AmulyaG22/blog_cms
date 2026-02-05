@@ -16,6 +16,12 @@ function PrivateRoute({ children }) {
   return token ? children : <Navigate to="/login" replace />;
 }
 
+function AdminRoute({ children }) {
+  const { token, user } = useAuth();
+  if (!token) return <Navigate to="/login" replace />;
+  return user?.role === 'admin' ? children : <Navigate to="/" replace />;
+}
+
 export default function App() {
   return (
     <div className="min-h-screen flex flex-col">
@@ -27,7 +33,7 @@ export default function App() {
           <Route path="/sdg/:slug" element={<SDGPage />} />
           <Route path="/post/:slug" element={<SinglePost />} />
           <Route path="/create" element={<PrivateRoute><CreatePost /></PrivateRoute>} />
-          <Route path="/admin/sdg-analytics" element={<PrivateRoute><AdminSDGAnalytics /></PrivateRoute>} />
+          <Route path="/admin/sdg-analytics" element={<AdminRoute><AdminSDGAnalytics /></AdminRoute>} />
           <Route path="/login" element={<Login />} />
           <Route path="/register" element={<Register />} />
         </Routes>

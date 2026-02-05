@@ -5,7 +5,14 @@ export default function PostCard({ post }) {
     <article className="bg-white dark:bg-zinc-900 rounded-xl border border-zinc-200 dark:border-zinc-800 flex flex-col overflow-hidden hover:shadow-md transition">
       {post.featuredImage && (
         <Link to={`/post/${post.slug}`} className="block group">
-          <img src={post.featuredImage} alt={post.title} className="w-full h-44 object-cover group-hover:opacity-95" />
+          <img
+            src={post.featuredImage}
+            alt={post.title}
+            className="w-full h-44 object-cover group-hover:opacity-95"
+            referrerPolicy="no-referrer"
+            onError={(e) => { e.currentTarget.style.display = 'none'; }}
+            loading="lazy"
+          />
         </Link>
       )}
       <div className="p-4 flex flex-col gap-2">

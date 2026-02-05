@@ -17,11 +17,23 @@ const path = require('path');
 const app = express();
 
 // Middleware
-app.use(helmet());
+// Allow cross-origin use of static assets (e.g., images under /uploads) from the frontend dev server
+app.use(helmet({
+  crossOriginResourcePolicy: { policy: 'cross-origin' }
+}));
 app.use(morgan('combined'));
+// CORS: allow typical dev hosts (Vite 5173) and optional FRONTEND_URL; strict in production
+const isProd = process.env.NODE_ENV === 'production';
 app.use(cors({
-  origin: process.env.NODE_ENV === 'production' ? 'your-frontend-domain.com' : 'http://localhost:3000',
-  credentials: true
+  origin: (origin, cb) => {
+    if (!isProd) return cb(null, true); // allow all in dev
+    const allowed = [
+      process.env.FRONTEND_URL,
+    ].filter(Boolean);
+    if (!origin || allowed.includes(origin)) return cb(null, true);
+    return cb(new Error('Not allowed by CORS'));
+  },
+  credentials: true,
 }));
 app.use(express.json({ limit: '10mb' }));
 app.use(express.urlencoded({ extended: true }));
@@ -51,6 +63,25 @@ app.get('/api/health', (req, res) => {
     message: 'Sustainable Blog CMS API is running!', 
     timestamp: new Date().toISOString(),
     environment: process.env.NODE_ENV 
+  });
+});
+
+// API index endpoint
+app.get('/api', (req, res) => {
+  res.json({
+    message: 'API index',
+    endpoints: [
+      { method: 'GET', path: '/api/health', desc: 'API health status' },
+      { method: 'GET', path: '/api/sdgs', desc: 'List SDGs' },
+      { method: 'GET', path: '/api/sdgs/:slug', desc: 'SDG detail with posts' },
+      { method: 'POST', path: '/api/sdgs/seed', desc: 'Seed canonical SDGs (admin)' },
+      { method: 'GET', path: '/api/posts', desc: 'List posts (filters: category, tag, sdg, search)' },
+      { method: 'POST', path: '/api/posts', desc: 'Create post (auth required)' },
+      { method: 'GET', path: '/api/posts/:id', desc: 'Get post by ID' },
+      { method: 'GET', path: '/api/posts/slug/:slug', desc: 'Get post by slug' },
+      { method: 'POST', path: '/api/uploads/image', desc: 'Upload image (auth required)' },
+      { method: 'GET', path: '/api/analytics/sdg-overview', desc: 'SDG analytics (admin)' },
+    ]
   });
 });
 
